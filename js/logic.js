@@ -3,7 +3,7 @@
   const L = {};
   L.MIN_TARGET = 1400;     // lowest calorie target the app will hold (saved safety limit)
   L.CAUTION_TARGET = 1900; // too low for most men
-  L.AVOIDS = [['gluten', 'Gluten'], ['milk', 'Milk'], ['egg', 'Eggs'], ['nuts', 'Tree nuts'], ['peanut', 'Peanuts'], ['soy', 'Soya'], ['fish', 'Fish'], ['shellfish', 'Shellfish'], ['sesame', 'Sesame']];
+  L.AVOIDS = [['gluten', 'Gluten'], ['milk', 'Milk'], ['egg', 'Eggs'], ['nuts', 'Tree nuts'], ['peanut', 'Peanuts'], ['soy', 'Soya'], ['fish', 'Fish'], ['shellfish', 'Shellfish (such as prawns or mussels)'], ['sesame', 'Sesame'], ['celery', 'Celery'], ['mustard', 'Mustard'], ['lupin', 'Lupin'], ['sulphites', 'Sulphites']];
   L.DIETS = [['any', 'I eat everything'], ['nomeat', 'No meat, fish is fine'], ['eggveg', 'Vegetarian, eggs are fine'], ['veg', 'Vegetarian, no eggs'], ['vegan', 'Vegan']];
   const BANS = { any: [], nomeat: ['meat'], eggveg: ['meat', 'fish', 'shellfish'], veg: ['meat', 'fish', 'shellfish', 'egg'], vegan: ['meat', 'fish', 'shellfish', 'egg', 'milk'] };
 
@@ -12,10 +12,31 @@
     for (const [id, g] of idea.items) { kcal += ING[id].kcal * g / 100; protein += ING[id].protein * g / 100; }
     return { kcal: Math.round(kcal / 10) * 10, protein: Math.round(protein) };
   };
-  L.contains = (idea, ING) => [...new Set(idea.items.flatMap(([id]) => ING[id].tags))];
+  L.contains = (idea, ING) => [...new Set([...(idea.may || []), ...idea.items.flatMap(([id]) => [...ING[id].tags, ...(ING[id].may || [])])])];
   L.allowed = (idea, p, ING) => {
     const bans = new Set([...(BANS[p.diet] || []), ...(p.avoid || [])]);
     return idea.in.includes(p.country) && !L.contains(idea, ING).some(t => bans.has(t));
+  };
+
+  // Three meals always reach MIN_TARGET, because each one is topped up to MIN_MEAL.
+  // Returns the meal with up to two sides that respect the same diet and allergy choices.
+  L.MIN_MEAL = Math.ceil(L.MIN_TARGET / 3 / 10) * 10 + 10; // the extra 10 covers rounding
+  const STARCH = ['bread', 'pitta', 'wrap', 'roti', 'pasta', 'rice', 'potato', 'quinoa', 'poha', 'oats'], SWEET = ['berries', 'banana', 'guava'];
+  L.fill = (idea, p, ING, sides) => {
+    const has = idea.items.map(x => x[0]), kcal = items => L.totals({ items }, ING).kcal;
+    if (kcal(idea.items) >= L.MIN_MEAL) return { ...idea, side: [] };
+    const starchy = has.some(id => STARCH.includes(id)), sweet = has.some(id => SWEET.includes(id)), carry = !idea.at.every(a => a === 'home');
+    const ok = sides.filter(s => !has.includes(s.item[0]) && L.allowed({ in: s.in, items: [s.item] }, p, ING) && (s.carry || !carry) && (s.kind === 'after' || !(starchy || sweet)));
+    const sets = ok.flatMap((a, n) => [[a], ...ok.slice(n + 1).filter(b => !(a.kind === 'starch' && b.kind === 'starch')).map(b => [a, b])]);
+    const rated = sets.map(set => { const k = kcal([...idea.items, ...set.map(s => s.item)]);
+      // Closest to the minimum wins, with a nudge towards one side and towards a starch on plates that have none.
+      return { set, k, cost: k - L.MIN_MEAL + (set.length - 1) * 40 - (set[0].kind === 'starch' ? 90 : 0) }; }).filter(x => x.k >= L.MIN_MEAL).sort((a, b) => a.cost - b.cost);
+    const side = rated.length ? rated[0].set.map(s => s.item) : [];
+    return { ...idea, items: [...idea.items, ...side], side };
+  };
+  L.snacks = (p, ING, snacks, skip = 0, count = 3) => {
+    const ok = snacks.filter(s => L.allowed(s, p, ING)), n = ok.length ? skip % ok.length : 0;
+    return [...ok.slice(n), ...ok.slice(0, n)].slice(0, count);
   };
 
   // Up to `count` ideas. Place and time may be relaxed when little fits, and the
@@ -90,14 +111,41 @@
     return { ok: true, value: Math.round(v), msg: v < L.CAUTION_TARGET ? `Under ${L.CAUTION_TARGET} is too low for most men.` : '' };
   };
 
+  // Two or more of the last three finished days have food logged, and all of them are under the floor.
+  L.eatingLittle = (state, now) => {
+    if (state.lowAsked && now - state.lowAsked < 7 * 864e5) return false;
+    const d = L.week(state, now).days.slice(3, 6).filter(x => x.logs.length);
+    return d.length >= 2 && d.every(x => x.kcal < L.MIN_TARGET);
+  };
+
+  // Body mass index is only used for these checks and is never shown.
+  // lower: family background where weight affects health sooner, so the healthy range ends at 23.
+  L.weightStatus = ({ height, kg, lower }) => {
+    if (!(height >= 120 && height <= 230 && kg >= 30 && kg <= 350)) return null;
+    const bmi = kg / (height / 100) ** 2;
+    return bmi < 18.5 ? 'under' : bmi < (lower ? 23 : 25) ? 'healthy' : 'over';
+  };
+  // Over about 1 kg a week, kept up for three weeks or more.
+  L.fastLoss = readings => {
+    const r = [...readings].sort((a, b) => a.d < b.d ? -1 : 1), last = r.at(-1);
+    if (!last) return false;
+    const days = q => Math.round((new Date(last.d) - new Date(q.d)) / 864e5);
+    const from = r.filter(q => days(q) >= 21 && days(q) <= 56).at(-1);
+    return !!from && (from.v - last.v) / (days(from) / 7) > 1;
+  };
+  L.manyResets = (resets, now) => (resets || []).filter(t => now - t < 7 * 864e5).length >= 3;
+
   // full: everything. ownGoal: no automatic protein goal. ideas: food ideas and habits, no numbers.
   L.mode = health => {
     const h = health || [];
-    if (h.includes('under18')) return 'stop';
+    // Nearly every idea is high in protein, which can be wrong for kidney disease.
+    if (h.includes('under18') || h.includes('kidney')) return 'stop';
     if (h.includes('pregnant') || h.includes('ed')) return 'ideas';
-    if (h.includes('condition')) return 'ownGoal';
+    if (['hypo', 'sglt2', 'diabetes', 'condition'].some(x => h.includes(x))) return 'ownGoal';
     return 'full';
   };
+  // Tips to eat less bread, rice or potato can be unsafe with these medicines.
+  L.keepCarbs = health => ['hypo', 'sglt2'].some(x => (health || []).includes(x));
   L.proteinGoal = (profile, persona) => {
     const m = L.mode(profile.health);
     if (m === 'ideas' || m === 'stop') return null;
