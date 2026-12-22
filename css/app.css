@@ -45,6 +45,8 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;font-size:1.2rem;pad
 .idea li span:last-child{color:var(--soft);text-align:right;flex:0 0 auto;max-width:58%}
 .meta b{font-size:1.25rem}.tip{font-weight:500;border-top:1.5px solid var(--line);padding-top:10px}
 .idea .row{margin-top:auto;padding-top:4px}
+h4{margin:0 0 3px;font-size:1rem}.bul{padding-left:1.2em;display:grid;gap:6px}
+.tel{font-weight:700;color:inherit;min-height:44px;display:grid;place-items:center;flex:none;padding-inline:8px}.note a,.idea a{color:inherit}
 /* personas */
 .people{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .person{display:block;border:2px solid var(--line);border-radius:18px;padding:16px;cursor:pointer;position:relative}

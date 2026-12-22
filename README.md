@@ -23,10 +23,14 @@ Open `index.html` in a browser. There is nothing to install.
 
 ## Safety rules in the code
 
-- Diet and allergy choices are never relaxed when ideas run short.
-- Calorie targets under 1,400 are refused, and the app never works one out.
-- Under 18s cannot continue. Pregnancy, breastfeeding or an eating disorder turns off calories, protein goals and weight.
-- With a medical condition, no protein goal is set automatically.
+- Diet and allergy choices are never relaxed when ideas run short. The list covers all 14 UK allergens. Shop and canteen food that often contains one is hidden too.
+- Every meal is topped up with a side, so any three reach 1,400 calories. Snacks are offered on top.
+- If recent finished days look light, the app asks whether the person is eating enough, even when calories are hidden.
+- Calorie targets under 1,400 are refused, and the app never works one out. A target needs a height and weight above the healthy range.
+- Weight tracking needs a height, stops below a BMI of 18.5, and flags a loss of more than about 1 kg a week over three weeks. The healthy range ends at 23, not 25, for family backgrounds where NICE advises it.
+- Under 18s and people with kidney disease cannot continue. Pregnancy, breastfeeding or an eating disorder turns off calories, protein goals and weight.
+- With diabetes or another condition, no protein goal is set automatically. With insulin, gliclazide-type or gliflozin tablets, tips to eat fewer carbohydrates are hidden.
+- **Get help** is on every main screen, with UK and India contacts.
 
 A dietitian has not reviewed the content yet. That should happen before other people use it.
 
@@ -39,7 +43,7 @@ What people enter stays in their own browser. The page loads one font from Googl
 ## Change it
 
 - `data/personas.js`: the six personas and what each one changes
-- `data/ideas.js`: meal ideas
+- `data/ideas.js`: meal ideas, sides and snacks
 - `js/logic.js`: rules, with tests in `tests/`
 - `js/app.js`, `css/app.css`: screens
 

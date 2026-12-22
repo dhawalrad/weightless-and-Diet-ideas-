@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const L = require('../js/logic.js');
 const { INGREDIENTS: ING } = require('../data/ingredients.js');
-const { IDEAS } = require('../data/ideas.js');
+const { IDEAS, SIDES, SNACKS } = require('../data/ideas.js');
 const { PERSONAS, PLACES } = require('../data/personas.js');
 const at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const TAGS = { nomeat: ['meat'], eggveg: ['meat', 'fish', 'shellfish'], veg: ['meat', 'fish', 'shellfish', 'egg'], vegan: ['meat', 'fish', 'shellfish', 'egg', 'milk'], any: [] };
@@ -90,6 +90,9 @@ test('health answers switch numbers off', () => {
   const busy = PERSONAS[0];
   assert.equal(L.mode(['under18', 'condition']), 'stop');
   assert.equal(L.mode(['ed']), 'ideas'); assert.equal(L.mode(['pregnant', 'condition']), 'ideas');
+  assert.equal(L.mode(['kidney']), 'stop'); assert.equal(L.mode(['none']), 'full'); assert.equal(L.mode(['glp1']), 'full');
+  for (const h of ['hypo', 'sglt2', 'diabetes']) assert.equal(L.mode([h]), 'ownGoal');
+  assert.ok(L.keepCarbs(['hypo']) && L.keepCarbs(['sglt2'])); assert.equal(L.keepCarbs(['diabetes']), false);
   assert.equal(L.proteinGoal({ health: ['ed'], proteinGoal: 90 }, busy), null);
   assert.equal(L.proteinGoal({ health: ['condition'] }, busy), null);
   assert.equal(L.proteinGoal({ health: ['condition'], proteinGoal: 60 }, busy), 60);
@@ -104,4 +107,58 @@ test('each persona has its own boosts and a message for its hard hours', () => {
     assert.equal(L.boost(p, at(2026, 12, 22, p.window[0])), p.windowBoost);
     assert.ok(p.boosts.includes(L.boost(p, at(2026, 12, 22, 13))));
   }
+});
+
+test('any three meals reach the calorie floor, whatever the diet or allergy', () => {
+  assert.ok(L.MIN_MEAL * 3 >= L.MIN_TARGET);
+  for (const country of ['uk', 'in']) for (const [diet] of L.DIETS) for (const [avoid] of [['nothing'], ...L.AVOIDS]) {
+    const p = { country, diet, avoid: [avoid] }, label = [country, diet, avoid].join(' ');
+    const safe = IDEAS.filter(i => L.allowed(i, p, ING));
+    assert.ok(safe.length >= 3, `${label}: only ${safe.length} ideas`);
+    for (const i of safe) {
+      const f = L.fill(i, p, ING, SIDES), k = L.totals(f, ING).kcal;
+      assert.ok(k >= L.MIN_MEAL && k <= 720, `${label} ${i.id} ${k}`);
+      assert.ok(L.allowed(f, p, ING), `${label} ${i.id} got an unsafe side`);
+      assert.equal(f.items.length, i.items.length + f.side.length);
+    }
+    const snacks = L.snacks(p, ING, SNACKS);
+    assert.ok(snacks.length >= 2, label);
+    for (const n of snacks) assert.ok(L.allowed(n, p, ING), `${label} ${n.id}`);
+  }
+});
+
+test('the allergy list covers the 14 UK allergens', () => {
+  // Crustaceans and molluscs share one choice.
+  const ids = L.AVOIDS.map(a => a[0]);
+  for (const a of ['celery', 'gluten', 'shellfish', 'egg', 'fish', 'lupin', 'milk', 'mustard', 'peanut', 'sesame', 'soy', 'sulphites', 'nuts']) assert.ok(ids.includes(a), a);
+  for (const g of Object.values(ING)) for (const t of g.may || []) assert.ok(ids.includes(t), t);
+});
+
+test('light days raise a question, unlogged days do not', () => {
+  const now = at(2026, 12, 22, 14), log = (d, kcal) => ({ t: at(2026, 12, d, 13), kcal, protein: 20 });
+  const s = logs => ({ profile: { persona: 'maintain' }, habits: {}, logs });
+  assert.equal(L.eatingLittle(s([log(20, 900), log(21, 1000)]), now), true);
+  assert.equal(L.eatingLittle(s([log(20, 900), log(21, 1500)]), now), false);
+  assert.equal(L.eatingLittle(s([log(21, 900), log(22, 300)]), now), false);
+  assert.equal(L.eatingLittle(s([]), now), false);
+  assert.equal(L.eatingLittle({ ...s([log(20, 900), log(21, 1000)]), lowAsked: now - 864e5 }, now), false);
+});
+
+test('weight checks use lower limits for some backgrounds and spot fast loss', () => {
+  assert.equal(L.weightStatus({ height: 170, kg: 53 }), 'under');
+  assert.equal(L.weightStatus({ height: 170, kg: 70 }), 'healthy');
+  assert.equal(L.weightStatus({ height: 170, kg: 70, lower: true }), 'over');
+  assert.equal(L.weightStatus({ height: 170, kg: 75 }), 'over');
+  assert.equal(L.weightStatus({ height: 0, kg: 75 }), null);
+  assert.equal(L.fastLoss([{ d: '2026-12-01', v: 90 }, { d: '2026-12-22', v: 86 }]), true);
+  assert.equal(L.fastLoss([{ d: '2026-12-01', v: 90 }, { d: '2026-12-22', v: 88 }]), false);
+  assert.equal(L.fastLoss([{ d: '2026-12-15', v: 90 }, { d: '2026-12-22', v: 87 }]), false);
+  assert.equal(L.fastLoss([]), false);
+});
+
+test('three resets in a week offer support', () => {
+  const now = at(2026, 12, 22, 14), day = 864e5;
+  assert.equal(L.manyResets([now, now - day, now - 2 * day], now), true);
+  assert.equal(L.manyResets([now, now - day, now - 9 * day], now), false);
+  assert.equal(L.manyResets(undefined, now), false);
 });
